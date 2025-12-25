@@ -1,0 +1,1497 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>個人休假管理系統 | 全年總覽版</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .holiday-red { background: linear-gradient(135deg, #ff4d4d 0%, #cc0000 100%) !important; color: white !important; }
+    .annual-purple { background: linear-gradient(135deg, #a855f7 0%, #7e22ce 100%) !important; color: white !important; }
+    .border-red-custom { border: 2px solid #ef4444 !important; background-color: #fef2f2; }
+    .border-purple-custom { border: 2px solid #a855f7 !important; background-color: #faf5ff; }
+
+    .calendar-day { min-height: 100px; transition: all 0.2s ease; border: 1px solid #f1f5f9; position: relative; }
+    .year-view-day { min-height: 40px; font-size: 0.75rem; border: 1px solid #f8fafc; position: relative; }
+
+    #modal-overlay, #list-overlay { background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); display: none; }
+
+    .selected-ring { outline: 3px solid rgba(59,130,246,0.9); outline-offset: -3px; box-shadow: 0 10px 25px rgba(59,130,246,0.15); }
+    .selected-badge {
+      position: absolute; top: 8px; right: 8px;
+      font-size: 10px; font-weight: 900; padding: 2px 6px;
+      border-radius: 999px; background: rgba(59,130,246,0.95);
+      color: white; letter-spacing: 0.06em;
+    }
+
+    .view-transition { transition: all 0.3s ease-in-out; }
+    #selection-bar { display: none; }
+  </style>
+</head>
+
+<body class="bg-slate-50 min-h-screen font-sans text-slate-900 px-4 py-8">
+  <div class="max-w-7xl mx-auto bg-white rounded-[3rem] shadow-2xl overflow-hidden border border-white">
+
+    <header class="bg-slate-900 p-8 md:p-12 text-white">
+      <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 mb-8">
+        <div class="flex items-center gap-6">
+          <select id="year-select" onchange="changeYear(this.value)"
+                  class="text-5xl font-black bg-transparent border-b-4 border-purple-500 outline-none cursor-pointer">
+            <option value="2025" class="text-black">2025</option>
+            <option value="2026" class="text-black">2026</option>
+            <option value="2027" class="text-black">2027</option>
+            <option value="2028" class="text-black">2028</option>
+          </select>
+
+          <div class="h-12 w-[2px] bg-slate-700 hidden md:block"></div>
+
+          <div class="flex bg-slate-800 p-1 rounded-xl">
+            <button onclick="switchView('month')" id="btn-month"
+                    class="px-6 py-2 rounded-lg font-bold text-sm transition-all bg-purple-600 text-white shadow-lg">
+              單月視圖
+            </button>
+            <button onclick="switchView('year')" id="btn-year"
+                    class="px-6 py-2 rounded-lg font-bold text-sm transition-all text-slate-400 hover:text-white">
+              全年總覽
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-slate-800 px-6 py-4 rounded-3xl border border-slate-700 w-full md:w-auto">
+          <div class="grid grid-cols-1 gap-4">
+            <div class="grid grid-cols-3 gap-4 items-end">
+              <div class="col-span-1">
+                <p class="text-slate-500 text-[10px] font-bold uppercase mb-1">特休額度</p>
+                <div class="flex items-center gap-2">
+                  <span id="stat-annual-used" class="text-2xl font-black text-purple-400">0</span>
+                  <span class="text-slate-600">/</span>
+                  <input type="number" id="input-annual-max"
+                         class="w-14 bg-transparent border-none text-2xl font-black text-white outline-none"
+                         onchange="updateAnnualMax(this.value)">
+                </div>
+              </div>
+
+              <div class="col-span-1">
+                <p class="text-slate-500 text-[10px] font-bold uppercase mb-1">特休剩餘</p>
+                <div id="stat-annual-remain" class="text-2xl font-black text-white">0</div>
+              </div>
+
+              <div class="col-span-1">
+                <p class="text-slate-500 text-[10px] font-bold uppercase mb-1">代休額度</p>
+                <div class="flex items-center gap-2">
+                  <span id="stat-comp-used" class="text-2xl font-black text-red-300">0</span>
+                  <span class="text-slate-600">/</span>
+                  <input type="number" id="input-comp-max"
+                         class="w-14 bg-transparent border-none text-2xl font-black text-white outline-none"
+                         onchange="updateCompMax(this.value)">
+                </div>
+              </div>
+
+              <div class="col-span-2">
+                <p class="text-slate-500 text-[10px] font-bold uppercase mb-1">代休剩餘</p>
+                <div id="stat-comp-remain" class="text-2xl font-black text-white">0</div>
+              </div>
+
+              <div class="col-span-1 text-right text-[10px] text-slate-500 font-bold uppercase tracking-widest">
+                Used / Total
+              </div>
+            </div>
+
+            <div class="pt-3 border-t border-slate-700 flex flex-col md:flex-row md:items-center gap-2 justify-between">
+              <div class="text-[11px] text-slate-400 font-bold leading-relaxed">
+                到期提醒：會產生 <span class="text-white">11/30</span>、<span class="text-white">隔年 3/31</span>、<span class="text-white">隔年 8/31</span><br/>
+                並含提前 <span class="text-white">30 天</span> / <span class="text-white">7 天</span> 通知（iPhone 行事曆可用）
+              </div>
+              <div class="flex gap-2">
+                <button onclick="downloadExpiryReminderICS()"
+                        class="px-4 py-2 rounded-2xl bg-blue-600 text-white text-xs font-black shadow-lg shadow-blue-200">
+                  下載到期提醒（iPhone 行事曆）
+                </button>
+                <button onclick="openListPanel()"
+                        class="px-4 py-2 rounded-2xl bg-slate-900 text-white text-xs font-black border border-slate-700">
+                  檢索 / 匯出清單
+                </button>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-6 bg-slate-800/70 border border-slate-700 rounded-3xl p-5">
+        <div class="text-xs font-black text-slate-300 uppercase tracking-widest mb-2">國定假日到期使用期限（辨別簡介）</div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+          <div class="bg-slate-900/40 border border-slate-700 rounded-2xl p-4">
+            <div class="text-[11px] font-black text-slate-400 mb-1">當年 3–8 月國定假日</div>
+            <div class="text-white font-black text-lg">11/30 前</div>
+            <div class="text-[11px] text-slate-400 mt-1">需於當年 11 月 30 日前使用完畢</div>
+          </div>
+
+          <div class="bg-slate-900/40 border border-slate-700 rounded-2xl p-4">
+            <div class="text-[11px] font-black text-slate-400 mb-1">當年 9–11 月國定假日</div>
+            <div class="text-white font-black text-lg">隔年 3/31 前</div>
+            <div class="text-[11px] text-slate-400 mt-1">需於隔年 3 月 31 日前使用完畢</div>
+          </div>
+
+          <div class="bg-slate-900/40 border border-slate-700 rounded-2xl p-4">
+            <div class="text-[11px] font-black text-slate-400 mb-1">當年 12 月 + 跨年 1–2 月</div>
+            <div class="text-white font-black text-lg">隔年 8/31 前</div>
+            <div class="text-[11px] text-slate-400 mt-1">需於隔年 8 月 31 日前使用完畢</div>
+          </div>
+        </div>
+
+        <div class="mt-3 text-[11px] text-slate-400 leading-relaxed">
+          ※ 此期限說明用於「到期提醒」辨識（依上列規則），不含補假/挪移。
+        </div>
+      </div>
+
+      <div class="text-xs text-slate-300 leading-relaxed mt-6">
+        互動：
+        <span class="font-black text-white">短按＝單日選取</span> /
+        <span class="font-black text-white">長按＝進入多選模式</span> /
+        <span class="font-black text-white">雙擊＝開啟 Modal 詳編</span> /
+        <span class="font-black text-white">桌機拖曳</span> 連選多天 /
+        <span class="font-black text-white">Shift</span> 區間選取 /
+        <span class="font-black text-white">Ctrl/⌘</span> 切換選取。
+      </div>
+    </header>
+
+    <main class="p-8 md:p-12">
+      <div id="month-controls" class="flex justify-between items-center mb-8">
+        <select id="month-select"
+                class="text-2xl font-black bg-slate-100 px-8 py-4 rounded-2xl outline-none cursor-pointer hover:bg-slate-200 transition-colors"
+                onchange="renderView()"></select>
+
+        <button onclick="resetAll()"
+                class="text-xs font-bold text-slate-300 hover:text-red-500 uppercase tracking-widest">
+          重置數據
+        </button>
+      </div>
+
+      <div id="calendar-container" class="view-transition"></div>
+
+      <hr class="my-12 border-slate-100">
+
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-6 text-sm">
+        <div class="flex flex-col gap-2">
+          <div class="flex items-center gap-2 font-bold text-red-600">
+            <span class="w-4 h-4 holiday-red rounded-sm shadow-sm"></span> 國定假日 (紅實)
+          </div>
+          <p class="text-slate-400 text-xs">節日本日自動標註（不含補假），不列入特休/代休扣額。可加備註。</p>
+        </div>
+        <div class="flex flex-col gap-2">
+          <div class="flex items-center gap-2 font-bold text-red-500">
+            <span class="w-4 h-4 border-2 border-red-500 bg-red-50 rounded-sm"></span> 代休 (紅框)
+          </div>
+          <p class="text-slate-400 text-xs">用於紀錄代休/調休（不含政府補假），會扣除代休額度（已加入上限限制）。</p>
+        </div>
+        <div class="flex flex-col gap-2">
+          <div class="flex items-center gap-2 font-bold text-purple-600">
+            <span class="w-4 h-4 annual-purple rounded-sm shadow-sm"></span> 特休 (紫實)
+          </div>
+          <p class="text-slate-400 text-xs">年度特休假，會扣除特休額度（已加入上限限制）。</p>
+        </div>
+        <div class="flex flex-col gap-2">
+          <div class="flex items-center gap-2 font-bold text-purple-500">
+            <span class="w-4 h-4 border-2 border-purple-500 bg-purple-50 rounded-sm"></span> 其他假別 (紫框)
+          </div>
+          <p class="text-slate-400 text-xs">事假/病假/公假等備註，不影響特休/代休餘額。</p>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- 多選工具條 -->
+  <div id="selection-bar" class="fixed left-0 right-0 bottom-0 z-40 px-4 pb-4">
+    <div class="max-w-7xl mx-auto bg-white shadow-2xl rounded-3xl border border-slate-100 overflow-hidden">
+      <div class="p-4 md:p-5 flex flex-col md:flex-row md:items-center gap-3 md:gap-4">
+        <div class="flex items-center justify-between md:justify-start gap-3">
+          <div class="text-sm font-black text-slate-800">
+            已選 <span id="selected-count" class="text-blue-600">0</span> 天
+            <span id="multi-mode-badge"
+                  class="hidden ml-2 text-[10px] font-black px-2 py-1 rounded-full bg-blue-600 text-white align-middle">
+              多選模式
+            </span>
+          </div>
+          <button class="text-xs font-bold text-slate-400 hover:text-slate-900" onclick="clearSelection()">
+            取消選取
+          </button>
+        </div>
+
+        <div class="flex-1 grid grid-cols-2 md:flex md:flex-wrap gap-2">
+          <button onclick="applyToSelection('annual')"
+                  class="px-3 py-2 rounded-xl bg-purple-600 text-white text-xs font-black shadow-lg shadow-purple-200">
+            套用 特休
+          </button>
+
+          <button onclick="applyToSelection('custom-holiday')"
+                  class="px-3 py-2 rounded-xl border-2 border-red-500 text-red-600 text-xs font-black">
+            套用 代休
+          </button>
+
+          <button onclick="applyToSelection('other-leave')"
+                  class="px-3 py-2 rounded-xl border-2 border-purple-500 text-purple-600 text-xs font-black">
+            套用 其他
+          </button>
+
+          <button onclick="applyToSelection('none')"
+                  class="px-3 py-2 rounded-xl border-2 border-slate-200 text-slate-600 text-xs font-black">
+            清除類型
+          </button>
+        </div>
+
+        <div class="w-full md:w-[460px]">
+          <div class="flex items-center justify-between mb-1">
+            <div class="text-[11px] font-black text-slate-500">區間快速選取（手機友善）</div>
+            <button onclick="selectRangeFromInputs()" class="text-[11px] font-black text-blue-600 hover:text-blue-800">
+              套用區間
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <input id="range-start"
+                   class="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl px-4 py-2 text-sm outline-none focus:border-blue-400"
+                   placeholder="開始日期 YYYY-MM-DD" inputmode="numeric" />
+            <input id="range-end"
+                   class="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl px-4 py-2 text-sm outline-none focus:border-blue-400"
+                   placeholder="結束日期 YYYY-MM-DD" inputmode="numeric" />
+          </div>
+
+          <div class="mt-2 text-[11px] text-slate-400 font-bold leading-relaxed">
+            例：2028-03-01 ～ 2028-03-05（可跨月/跨年）
+          </div>
+        </div>
+
+        <div class="flex-1 md:flex-none md:w-[460px]">
+          <div class="flex items-center justify-between mb-1">
+            <div class="text-[11px] font-black text-slate-500">
+              目前選取：
+              <span id="selected-date-display" class="text-slate-900">—</span>
+            </div>
+            <div class="text-[11px] text-slate-400 font-bold">
+              可輸入：2028-03-01~2028-03-05 出差 / 3/1~3/5 出差
+            </div>
+          </div>
+
+          <input id="bulk-note"
+                 class="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl px-4 py-2 text-sm outline-none focus:border-blue-400"
+                 placeholder="請輸入備註（也可在前面輸入日期/區間）">
+        </div>
+
+        <div class="flex gap-2 md:flex-none">
+          <button onclick="applyBulkNote()" class="flex-1 md:flex-none px-4 py-2 rounded-2xl bg-slate-900 text-white text-xs font-black">
+            套用備註
+          </button>
+          <button onclick="finishNote()" class="flex-1 md:flex-none px-4 py-2 rounded-2xl bg-blue-600 text-white text-xs font-black shadow-lg shadow-blue-200">
+            完成
+          </button>
+          <button id="btn-single-edit" onclick="openSingleSelectedModal()"
+                  class="hidden flex-1 md:flex-none px-4 py-2 rounded-2xl border-2 border-slate-900 text-slate-900 text-xs font-black">
+            單日詳編
+          </button>
+          <button onclick="deleteSelectionRecords()" class="flex-1 md:flex-none px-4 py-2 rounded-2xl bg-red-600 text-white text-xs font-black">
+            刪除紀錄
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal -->
+  <div id="modal-overlay" class="fixed inset-0 z-50 flex items-center justify-center p-6">
+    <div class="bg-white rounded-[2rem] shadow-2xl max-w-md w-full p-10">
+      <h3 id="modal-date-title" class="text-3xl font-black mb-2 text-slate-800">Date</h3>
+      <p id="modal-holiday-hint" class="text-xs text-slate-400 mb-6"></p>
+
+      <div class="space-y-6">
+        <div class="grid grid-cols-2 gap-3">
+          <button onclick="setLeaveType('none')" class="p-3 rounded-xl border-2 border-slate-100 text-xs font-bold">無紀錄</button>
+          <button onclick="setLeaveType('annual')" class="p-3 rounded-xl bg-purple-600 text-white text-xs font-bold shadow-lg shadow-purple-200">特休 (紫實)</button>
+          <button onclick="setLeaveType('custom-holiday')" class="p-3 rounded-xl border-2 border-red-500 text-red-600 text-xs font-bold">代休 (紅框)</button>
+          <button onclick="setLeaveType('other-leave')" class="p-3 rounded-xl border-2 border-purple-500 text-purple-600 text-xs font-bold">其他 (紫框)</button>
+        </div>
+        <textarea id="modal-note" rows="3"
+                  class="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl p-4 text-sm outline-none focus:border-purple-400"
+                  placeholder="請假事由 / 備註..."></textarea>
+      </div>
+
+      <div class="flex gap-4 mt-8">
+        <button onclick="closeModal()" class="flex-1 font-bold text-slate-400">取消</button>
+        <button onclick="saveModalData()" class="flex-1 py-4 bg-slate-900 text-white rounded-2xl font-bold">儲存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 檢索 / 匯出（已改善：無左右橫向卷軸，改成上下滑） -->
+  <div id="list-overlay" class="fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6">
+    <div class="bg-white rounded-[2rem] shadow-2xl w-full max-w-4xl p-4 md:p-6">
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <h3 class="text-xl md:text-2xl font-black text-slate-900">檢索 / 匯出清單</h3>
+          <p class="text-xs text-slate-400 mt-1">
+            只需上下滑動即可查看完整內容（不再左右滑）。點擊任一列可回到日曆定位。
+          </p>
+        </div>
+        <button onclick="closeListPanel()" class="text-slate-400 hover:text-slate-900 font-black">✕</button>
+      </div>
+
+      <div class="mt-4 grid grid-cols-1 md:grid-cols-12 gap-2">
+        <div class="md:col-span-4">
+          <div class="text-[11px] font-black text-slate-500 mb-1">關鍵字（備註 / 假別 / 日期）</div>
+          <input id="list-q"
+                 class="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl px-4 py-2 text-sm outline-none focus:border-blue-400"
+                 placeholder="例：出差 / 特休 / 2026-10">
+        </div>
+
+        <div class="md:col-span-2">
+          <div class="text-[11px] font-black text-slate-500 mb-1">年度</div>
+          <select id="list-year"
+                  class="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl px-4 py-2 text-sm outline-none focus:border-blue-400">
+            <option value="ALL">全部年度</option>
+            <option value="2025">2025</option>
+            <option value="2026">2026</option>
+            <option value="2027">2027</option>
+            <option value="2028">2028</option>
+          </select>
+        </div>
+
+        <div class="md:col-span-2">
+          <div class="text-[11px] font-black text-slate-500 mb-1">假別</div>
+          <select id="list-type"
+                  class="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl px-4 py-2 text-sm outline-none focus:border-blue-400">
+            <option value="ALL">全部</option>
+            <option value="annual">特休</option>
+            <option value="custom-holiday">代休</option>
+            <option value="other-leave">其他</option>
+            <option value="holiday">國定假日</option>
+          </select>
+        </div>
+
+        <div class="md:col-span-2">
+          <div class="text-[11px] font-black text-slate-500 mb-1">開始日期</div>
+          <input id="list-start"
+                 class="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl px-4 py-2 text-sm outline-none focus:border-blue-400"
+                 placeholder="YYYY-MM-DD" inputmode="numeric">
+        </div>
+
+        <div class="md:col-span-2">
+          <div class="text-[11px] font-black text-slate-500 mb-1">結束日期</div>
+          <input id="list-end"
+                 class="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl px-4 py-2 text-sm outline-none focus:border-blue-400"
+                 placeholder="YYYY-MM-DD" inputmode="numeric">
+        </div>
+
+        <div class="md:col-span-12 flex flex-col md:flex-row md:items-center gap-2 md:gap-3 justify-between mt-1">
+          <label class="flex items-center gap-2 text-sm font-bold text-slate-600">
+            <input id="list-include-holidays" type="checkbox" class="scale-110" checked>
+            併入國定假日（紅實）清單
+          </label>
+
+          <div class="flex gap-2">
+            <button onclick="runListSearch()"
+                    class="px-4 py-2 rounded-2xl bg-blue-600 text-white text-xs font-black shadow-lg shadow-blue-200">
+              立即檢索
+            </button>
+            <button onclick="exportListCSV()" class="px-4 py-2 rounded-2xl bg-slate-900 text-white text-xs font-black">
+              匯出 CSV
+            </button>
+            <button onclick="exportListJSON()" class="px-4 py-2 rounded-2xl border-2 border-slate-900 text-slate-900 text-xs font-black">
+              匯出 JSON
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-4 flex items-center justify-between">
+        <div class="text-sm font-black text-slate-800">
+          結果：<span id="list-count" class="text-blue-600">0</span> 筆
+        </div>
+        <div class="text-[11px] text-slate-400 font-bold">
+          手機：上下滑動列表即可看完整內容
+        </div>
+      </div>
+
+      <div class="mt-2 border border-slate-100 rounded-2xl max-h-[60vh] overflow-y-auto">
+        <table class="w-full text-sm table-fixed">
+          <thead class="bg-slate-50 text-slate-500 text-[11px] font-black uppercase tracking-widest sticky top-0">
+            <tr>
+              <th class="text-left p-3 w-[110px]">日期</th>
+              <th class="text-left p-3 w-[52px]">週</th>
+              <th class="text-left p-3 w-[92px]">假別</th>
+              <th class="text-left p-3 w-[140px] hidden md:table-cell">國定假日</th>
+              <th class="text-left p-3">備註</th>
+              <th class="text-left p-3 w-[72px] hidden md:table-cell">年度</th>
+            </tr>
+          </thead>
+          <tbody id="list-tbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+
+      <div class="mt-3 flex justify-end">
+        <button onclick="closeListPanel()"
+                class="px-5 py-3 rounded-2xl bg-slate-100 text-slate-700 text-sm font-black hover:bg-slate-200">
+          關閉
+        </button>
+      </div>
+    </div>
+  </div>
+
+<script>
+const HOLIDAY_DB = {
+  "2025": {
+    "2025-01-01": "元旦",
+    "2025-01-28": "除夕",
+    "2025-01-29": "初一",
+    "2025-01-30": "初二",
+    "2025-01-31": "初三",
+    "2025-02-28": "228紀念",
+    "2025-04-04": "清明節",
+    "2025-05-01": "勞動節",
+    "2025-05-31": "端午節",
+    "2025-09-28": "教師節",
+    "2025-10-06": "中秋節",
+    "2025-10-10": "國慶日",
+    "2025-10-25": "光復節",
+    "2025-12-25": "行憲紀念日"
+  },
+  "2026": {
+    "2026-01-01": "元旦",
+    "2026-02-16": "除夕",
+    "2026-02-17": "初一",
+    "2026-02-18": "初二",
+    "2026-02-19": "初三",
+    "2026-02-28": "228紀念",
+    "2026-04-04": "兒童節",
+    "2026-04-05": "清明節",
+    "2026-05-01": "勞動節",
+    "2026-06-19": "端午節",
+    "2026-09-25": "中秋節",
+    "2026-09-28": "教師節",
+    "2026-10-10": "國慶日",
+    "2026-10-25": "光復節",
+    "2026-12-25": "行憲紀念日"
+  },
+  "2027": {
+    "2027-01-01": "元旦",
+    "2027-02-05": "除夕",
+    "2027-02-06": "初一",
+    "2027-02-07": "初二",
+    "2027-02-08": "初三",
+    "2027-02-28": "228紀念",
+    "2027-04-04": "兒童節",
+    "2027-04-05": "清明節",
+    "2027-05-01": "勞動節",
+    "2027-06-09": "端午節",
+    "2027-09-15": "中秋節",
+    "2027-09-28": "教師節",
+    "2027-10-10": "國慶日",
+    "2027-10-25": "光復節",
+    "2027-12-25": "行憲紀念日"
+  },
+  "2028": {
+    "2028-01-01": "元旦",
+    "2028-01-25": "除夕",
+    "2028-01-26": "初一",
+    "2028-01-27": "初二",
+    "2028-01-28": "初三",
+    "2028-02-28": "228紀念",
+    "2028-04-04": "兒童節 / 清明節",
+    "2028-05-01": "勞動節",
+    "2028-05-28": "端午節",
+    "2028-09-28": "教師節",
+    "2028-10-03": "中秋節",
+    "2028-10-10": "國慶日",
+    "2028-10-25": "光復節",
+    "2028-12-25": "行憲紀念日"
+  }
+};
+
+let currentYear = "2025";
+let currentView = "month";
+
+let db = {};
+let annualMax = 7;
+let compMax = 0;
+
+let activeDate = null;
+let activeType = "none";
+
+let selectedDates = new Set();
+let isDragging = false;
+let dragMode = "add";
+let lastClickedDate = null;
+
+const WEEK_NAMES = ["日","一","二","三","四","五","六"];
+
+let multiSelectMode = false;
+let touchPressTimer = null;
+let longPressFired = false;
+
+let lastListResults = [];
+
+function pad2(n){ return String(n).padStart(2,"0"); }
+function ymd(year, monthIndex, day){ return `${year}-${pad2(monthIndex+1)}-${pad2(day)}`; }
+function weekdayOf(dateStr){
+  const d = new Date(dateStr + "T00:00:00");
+  return WEEK_NAMES[d.getDay()];
+}
+function escapeHtml(s){
+  return String(s ?? "")
+    .replaceAll("&","&amp;")
+    .replaceAll("<","&lt;")
+    .replaceAll(">","&gt;")
+    .replaceAll('"',"&quot;")
+    .replaceAll("'","&#039;");
+}
+function typeLabel(type){
+  if(type==="annual") return "特休";
+  if(type==="custom-holiday") return "代休";
+  if(type==="other-leave") return "其他";
+  if(type==="holiday") return "國定假日";
+  return "無紀錄";
+}
+function getHolidayName(dateStr, yearStr = currentYear){
+  return (HOLIDAY_DB[yearStr] || {})[dateStr] || "";
+}
+function getRec(dateStr){
+  const v = db[dateStr];
+  if(!v) return { type:"none", note:"" };
+  return { type: v.type || "none", note: v.note || "" };
+}
+function setRec(dateStr, rec){
+  if((rec.type === "none" || !rec.type) && (!rec.note || rec.note.trim()==="")){
+    delete db[dateStr];
+  } else {
+    db[dateStr] = { type: rec.type || "none", note: rec.note || "" };
+  }
+}
+function saveDb(){ localStorage.setItem(`leave_v9_${currentYear}`, JSON.stringify(db)); }
+function loadDb(){ db = JSON.parse(localStorage.getItem(`leave_v9_${currentYear}`)) || {}; }
+
+function saveSettings(){
+  localStorage.setItem(`annual_max_v10_${currentYear}`, String(annualMax));
+  localStorage.setItem(`comp_max_v10_${currentYear}`, String(compMax));
+  localStorage.setItem(`view_v10_${currentYear}`, currentView);
+  localStorage.setItem(`month_v10_${currentYear}`, String(document.getElementById("month-select").value));
+}
+function loadSettings(){
+  const a = parseInt(localStorage.getItem(`annual_max_v10_${currentYear}`),10);
+  if(Number.isFinite(a)) annualMax = a;
+
+  const c = parseInt(localStorage.getItem(`comp_max_v10_${currentYear}`),10);
+  if(Number.isFinite(c)) compMax = c;
+
+  const v = localStorage.getItem(`view_v10_${currentYear}`);
+  if(v==="month" || v==="year") currentView = v;
+
+  const savedMonth = localStorage.getItem(`month_v10_${currentYear}`);
+  if(savedMonth !== null){
+    const m = parseInt(savedMonth,10);
+    if(Number.isFinite(m) && m>=0 && m<=11) document.getElementById("month-select").value = String(m);
+  }
+}
+
+function countAnnual(){ return Object.values(db).filter(x => x && x.type === "annual").length; }
+function countComp(){ return Object.values(db).filter(x => x && x.type === "custom-holiday").length; }
+function remainAnnual(){ return Math.max(0, annualMax - countAnnual()); }
+function remainComp(){ return Math.max(0, compMax - countComp()); }
+
+function updateSelectedDateDisplay(){
+  const el = document.getElementById("selected-date-display");
+  if(!el) return;
+  const cnt = selectedDates.size;
+  if(cnt === 0){ el.textContent = "—"; return; }
+  const arr = Array.from(selectedDates).sort();
+  el.textContent = (cnt === 1) ? arr[0] : `${arr[0]} ~ ${arr[arr.length - 1]}`;
+}
+function enterMultiSelectMode(){ multiSelectMode = true; updateSelectionBar(); }
+function exitMultiSelectMode(){ multiSelectMode = false; updateSelectionBar(); }
+
+function validYMD(y, m, d){
+  if(!(y>=1900 && y<=2100)) return false;
+  if(!(m>=1 && m<=12)) return false;
+  if(!(d>=1 && d<=31)) return false;
+  const dt = new Date(y, m-1, d);
+  return dt.getFullYear()===y && (dt.getMonth()+1)===m && dt.getDate()===d;
+}
+function parseAnyYMD(s){
+  const t = String(s||"").trim();
+  if(!t) return null;
+  const m = t.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})$/);
+  if(!m) return null;
+  const y = parseInt(m[1],10);
+  const mo = parseInt(m[2],10);
+  const d = parseInt(m[3],10);
+  if(!validYMD(y, mo, d)) return null;
+  return `${y}-${pad2(mo)}-${pad2(d)}`;
+}
+function listDatesInclusive(startStr, endStr){
+  const out = [];
+  const start = new Date(startStr + "T00:00:00");
+  const end = new Date(endStr + "T00:00:00");
+  const dir = start <= end ? 1 : -1;
+  const cur = new Date(start);
+  while(true){
+    out.push(`${cur.getFullYear()}-${pad2(cur.getMonth()+1)}-${pad2(cur.getDate())}`);
+    if(cur.getTime() === end.getTime()) break;
+    cur.setDate(cur.getDate() + dir);
+  }
+  return out;
+}
+function selectRangeFromInputs(){
+  const sEl = document.getElementById("range-start");
+  const eEl = document.getElementById("range-end");
+  const start = parseAnyYMD(sEl.value);
+  const end = parseAnyYMD(eEl.value);
+  if(!start || !end){
+    alert("請輸入正確日期格式：YYYY-MM-DD（或 YYYY/M/D）");
+    return;
+  }
+  const dates = listDatesInclusive(start, end);
+  selectedDates = new Set(dates);
+  lastClickedDate = dates[dates.length - 1];
+  updateSelectionBarFast();
+  renderView();
+}
+function syncRangeInputsIfSingle(){
+  const sEl = document.getElementById("range-start");
+  const eEl = document.getElementById("range-end");
+  if(selectedDates.size !== 1) return;
+  const only = Array.from(selectedDates)[0];
+  sEl.value = only;
+  eEl.value = only;
+}
+function normalizeDash(s){
+  return s.replaceAll("～","~").replaceAll("—","-").replaceAll("–","-").replaceAll("－","-");
+}
+function parseDateToken(token, defaultYear){
+  const t = token.trim();
+  let m = t.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})$/);
+  if(m){
+    const y = parseInt(m[1],10), mo = parseInt(m[2],10), d = parseInt(m[3],10);
+    return validYMD(y, mo, d) ? `${y}-${pad2(mo)}-${pad2(d)}` : null;
+  }
+  m = t.match(/^(\d{1,2})[\/-](\d{1,2})$/);
+  if(m){
+    const y = parseInt(defaultYear,10), mo = parseInt(m[1],10), d = parseInt(m[2],10);
+    return validYMD(y, mo, d) ? `${y}-${pad2(mo)}-${pad2(d)}` : null;
+  }
+  return null;
+}
+function parseRangeFromNote(raw){
+  const text = normalizeDash(String(raw || "")).trim();
+  if(!text) return { dates: null, note: "" };
+  const head = text.match(/^(\S+?)(?:\s*([~\-])\s*(\S+?))?(?:\s+|$)(.*)$/);
+  if(!head) return { dates: null, note: text };
+
+  const aTok = head[1], sep = head[2], bTok = head[3], rest = (head[4] ?? "").trim();
+  const a = parseDateToken(aTok, currentYear);
+  if(!a) return { dates: null, note: text };
+  if(!sep || !bTok) return { dates: [a], note: rest };
+
+  const b = parseDateToken(bTok, currentYear);
+  if(!b) return { dates: [a], note: (bTok + " " + rest).trim() };
+  return { dates: listDatesInclusive(a, b), note: rest };
+}
+
+function toICSDateTimeLocal(dateStr, hh="09", mm="00"){
+  const [y,m,d] = dateStr.split("-").map(x=>parseInt(x,10));
+  return `${y}${pad2(m)}${pad2(d)}T${hh}${mm}00`;
+}
+function utcStampNow(){
+  const now = new Date();
+  return `${now.getUTCFullYear()}${pad2(now.getUTCMonth()+1)}${pad2(now.getUTCDate())}T${pad2(now.getUTCHours())}${pad2(now.getUTCMinutes())}${pad2(now.getUTCSeconds())}Z`;
+}
+function uid(){ return `${Date.now()}-${Math.random().toString(16).slice(2)}@leave-system`; }
+function escapeICS(s){
+  return String(s ?? "")
+    .replaceAll("\\", "\\\\")
+    .replaceAll("\n", "\\n")
+    .replaceAll(";", "\\;")
+    .replaceAll(",", "\\,");
+}
+function buildExpiryReminderEvents(yearStr){
+  const Y = parseInt(yearStr,10);
+  const dtstamp = utcStampNow();
+  const deadlines = [
+    { title: `【休假到期】${Y}年 3–8月 國定假日需於 11/30 前使用完畢`, due: `${Y}-11-30`,
+      desc: `規則：當年3月至8月份之國定假日，請於當年11月30日前使用完畢。\n\n建議：提前規劃排假，避免到期失效。` },
+    { title: `【休假到期】${Y}年 9–11月 國定假日需於 隔年3/31 前使用完畢`, due: `${Y+1}-03-31`,
+      desc: `規則：當年9月至11月之國定假日，請於隔年3月31日前使用完畢。\n\n建議：年初前後可提前安排。` },
+    { title: `【休假到期】${Y}年12月 + 跨年至${Y+1}年1–2月 國定假日需於 隔年8/31 前使用完畢`, due: `${Y+1}-08-31`,
+      desc: `規則：當年12月並跨隔年至2月之國定假日，請於隔年的8月31號前使用完畢。\n\n建議：可搭配暑期/旅遊安排。` }
+  ];
+
+  return deadlines.map((x)=>{
+    const start = toICSDateTimeLocal(x.due, "09", "00");
+    const end = toICSDateTimeLocal(x.due, "09", "15");
+    const alarm30 = `BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:${escapeICS(`到期提醒（提前30天）：${x.title}`)}
+TRIGGER:-P30D
+END:VALARM`;
+    const alarm7 = `BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:${escapeICS(`到期提醒（提前7天）：${x.title}`)}
+TRIGGER:-P7D
+END:VALARM`;
+    const alarm0 = `BEGIN:VALARM
+ACTION:DISPLAY
+DESCRIPTION:${escapeICS(`到期提醒（當天）：${x.title}`)}
+TRIGGER:PT0M
+END:VALARM`;
+
+    return `BEGIN:VEVENT
+UID:${uid()}
+DTSTAMP:${dtstamp}
+SUMMARY:${escapeICS(x.title)}
+DTSTART:${start}
+DTEND:${end}
+DESCRIPTION:${escapeICS(x.desc)}
+TRANSP:TRANSPARENT
+${alarm30}
+${alarm7}
+${alarm0}
+END:VEVENT`;
+  }).join("\n");
+}
+function downloadExpiryReminderICS(){
+  const yearStr = String(currentYear);
+  const content = `BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Personal Leave System//Expiry Reminders//ZH-TW
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:${escapeICS(`休假到期提醒（${yearStr}）`)}
+X-WR-TIMEZONE:Asia/Taipei
+${buildExpiryReminderEvents(yearStr)}
+END:VCALENDAR`;
+
+  const blob = new Blob([content], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `leave_expiry_reminders_${yearStr}.ics`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(()=> URL.revokeObjectURL(url), 1500);
+}
+
+function openListPanel(){
+  document.getElementById("list-overlay").style.display = "flex";
+  runListSearch();
+}
+function closeListPanel(){
+  document.getElementById("list-overlay").style.display = "none";
+}
+function loadDbForYear(yearStr){
+  return JSON.parse(localStorage.getItem(`leave_v9_${yearStr}`) || "{}");
+}
+function buildAllRowsForYear(yearStr, includeHolidays){
+  const out = [];
+  const ydb = loadDbForYear(yearStr);
+
+  Object.keys(ydb).forEach(dateStr=>{
+    const rec = ydb[dateStr] || {};
+    out.push({
+      date: dateStr,
+      year: yearStr,
+      weekday: weekdayOf(dateStr),
+      type: rec.type || "none",
+      typeText: typeLabel(rec.type || "none"),
+      holiday: getHolidayName(dateStr, yearStr),
+      note: rec.note || ""
+    });
+  });
+
+  if(includeHolidays){
+    const hdb = HOLIDAY_DB[yearStr] || {};
+    Object.keys(hdb).forEach(dateStr=>{
+      if(ydb[dateStr]) return;
+      out.push({
+        date: dateStr,
+        year: yearStr,
+        weekday: weekdayOf(dateStr),
+        type: "holiday",
+        typeText: "國定假日",
+        holiday: hdb[dateStr],
+        note: ""
+      });
+    });
+  }
+  return out;
+}
+function withinRange(dateStr, startStr, endStr){
+  if(startStr && dateStr < startStr) return false;
+  if(endStr && dateStr > endStr) return false;
+  return true;
+}
+function runListSearch(){
+  const q = (document.getElementById("list-q").value || "").trim().toLowerCase();
+  const y = document.getElementById("list-year").value;
+  const t = document.getElementById("list-type").value;
+  const s = parseAnyYMD(document.getElementById("list-start").value || "") || "";
+  const e = parseAnyYMD(document.getElementById("list-end").value || "") || "";
+  const includeHolidays = !!document.getElementById("list-include-holidays").checked;
+
+  const years = (y === "ALL") ? ["2025","2026","2027","2028"] : [y];
+
+  let rows = [];
+  years.forEach(yy => rows = rows.concat(buildAllRowsForYear(yy, includeHolidays)));
+
+  rows = rows.filter(r => withinRange(r.date, s, e));
+
+  if(t !== "ALL"){
+    rows = rows.filter(r => r.type === t);
+  } else {
+    rows = rows.filter(r => !(r.type === "none" && !r.note && !r.holiday));
+  }
+
+  if(q){
+    rows = rows.filter(r=>{
+      const blob = [r.date, r.year, r.weekday, r.typeText, r.type, r.holiday || "", r.note || ""].join(" ").toLowerCase();
+      return blob.includes(q);
+    });
+  }
+
+  rows.sort((a,b)=> a.date.localeCompare(b.date));
+
+  lastListResults = rows;
+  renderListTable(rows);
+}
+function renderListTable(rows){
+  const tbody = document.getElementById("list-tbody");
+  const countEl = document.getElementById("list-count");
+  countEl.textContent = String(rows.length);
+  tbody.innerHTML = "";
+
+  if(rows.length === 0){
+    tbody.innerHTML = `<tr><td class="p-4 text-slate-400 font-bold" colspan="6">沒有符合條件的資料</td></tr>`;
+    return;
+  }
+
+  rows.forEach(r=>{
+    const tr = document.createElement("tr");
+    tr.className = "hover:bg-slate-50 cursor-pointer align-top";
+    tr.innerHTML = `
+      <td class="p-3 font-black text-slate-900 break-words">${escapeHtml(r.date)}</td>
+      <td class="p-3 text-slate-600 font-bold">${escapeHtml(r.weekday)}</td>
+      <td class="p-3">
+        <span class="inline-flex items-center px-2 py-1 rounded-full text-[11px] font-black
+          ${r.type==="annual" ? "bg-purple-100 text-purple-700" :
+            r.type==="custom-holiday" ? "bg-red-100 text-red-700" :
+            r.type==="other-leave" ? "bg-violet-100 text-violet-700" :
+            r.type==="holiday" ? "bg-rose-100 text-rose-700" :
+            "bg-slate-100 text-slate-600"}">
+          ${escapeHtml(r.typeText)}
+        </span>
+      </td>
+      <td class="p-3 text-slate-700 font-bold hidden md:table-cell break-words whitespace-normal">${escapeHtml(r.holiday || "")}</td>
+      <td class="p-3 text-slate-700 break-words whitespace-normal">${escapeHtml(r.note || "")}</td>
+      <td class="p-3 text-slate-500 font-black hidden md:table-cell">${escapeHtml(r.year)}</td>
+    `;
+
+    tr.addEventListener("click", ()=>{
+      closeListPanel();
+      loadYearData(String(r.year));
+      selectedDates = new Set([r.date]);
+      lastClickedDate = r.date;
+
+      const m = parseInt(r.date.slice(5,7),10) - 1;
+      document.getElementById("month-select").value = String(m);
+
+      if(currentView !== "month"){
+        currentView = "month";
+        syncViewButtons();
+      }
+      renderView();
+      updateSelectionBar();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+
+    tbody.appendChild(tr);
+  });
+}
+function downloadTextFile(filename, content, mime){
+  const blob = new Blob([content], { type: mime || "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(()=> URL.revokeObjectURL(url), 1500);
+}
+function csvEscape(v){
+  const s = String(v ?? "");
+  if(/[",\n]/.test(s)) return `"${s.replaceAll('"','""')}"`;
+  return s;
+}
+function exportListCSV(){
+  if(!lastListResults || lastListResults.length === 0){
+    alert("目前沒有可匯出的資料，請先檢索出結果。");
+    return;
+  }
+  const header = ["date","weekday","type","holiday","note","year"];
+  const lines = [header.join(",")];
+  lastListResults.forEach(r=>{
+    lines.push([
+      csvEscape(r.date),
+      csvEscape(r.weekday),
+      csvEscape(r.typeText),
+      csvEscape(r.holiday || ""),
+      csvEscape(r.note || ""),
+      csvEscape(r.year)
+    ].join(","));
+  });
+  downloadTextFile(`leave_list_export_${Date.now()}.csv`, lines.join("\n"), "text/csv;charset=utf-8");
+}
+function exportListJSON(){
+  if(!lastListResults || lastListResults.length === 0){
+    alert("目前沒有可匯出的資料，請先檢索出結果。");
+    return;
+  }
+  downloadTextFile(`leave_list_export_${Date.now()}.json`, JSON.stringify(lastListResults, null, 2), "application/json;charset=utf-8");
+}
+
+function renderView(){
+  const container = document.getElementById("calendar-container");
+  container.innerHTML = "";
+
+  if(currentView==="month"){
+    container.className = "grid grid-cols-7 gap-4";
+    const monthIndex = parseInt(document.getElementById("month-select").value,10);
+    renderMonth(monthIndex, container, true);
+  } else {
+    container.className = "grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-8";
+    for(let i=0;i<12;i++){
+      const mBox = document.createElement("div");
+      mBox.innerHTML = `<h4 class="font-black mb-2 text-slate-400 text-xs uppercase tracking-widest">${i+1}月</h4>`;
+
+      const header = document.createElement("div");
+      header.className = "grid grid-cols-7 gap-1 mb-1";
+      for(let w=0;w<7;w++){
+        const h = document.createElement("div");
+        h.className = "text-center text-[10px] font-black text-slate-300 tracking-widest";
+        h.textContent = WEEK_NAMES[w];
+        header.appendChild(h);
+      }
+      mBox.appendChild(header);
+
+      const mGrid = document.createElement("div");
+      mGrid.className = "grid grid-cols-7 gap-1";
+      renderMonth(i, mGrid, false);
+      mBox.appendChild(mGrid);
+      container.appendChild(mBox);
+    }
+  }
+
+  calcStats();
+  updateSelectionBar();
+  saveSettings();
+}
+
+function renderMonth(monthIndex, mountEl, isMonthView){
+  const yearNum = parseInt(currentYear,10);
+  const first = new Date(yearNum, monthIndex, 1);
+  const last = new Date(yearNum, monthIndex+1, 0);
+  const daysInMonth = last.getDate();
+  const startWeekday = first.getDay();
+
+  if(isMonthView){
+    for(let w=0;w<7;w++){
+      const h = document.createElement("div");
+      h.className = "text-center text-xs font-black text-slate-400 tracking-widest";
+      h.textContent = WEEK_NAMES[w];
+      mountEl.appendChild(h);
+    }
+  }
+
+  for(let i=0;i<startWeekday;i++){
+    const cell = document.createElement("div");
+    cell.className = isMonthView ? "calendar-day bg-white rounded-2xl" : "year-view-day bg-white rounded-md";
+    cell.style.opacity = "0.35";
+    mountEl.appendChild(cell);
+  }
+
+  for(let d=1; d<=daysInMonth; d++){
+    const dateStr = ymd(currentYear, monthIndex, d);
+    const holidayName = getHolidayName(dateStr);
+    const rec = getRec(dateStr);
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = isMonthView
+      ? "calendar-day bg-white rounded-2xl p-3 text-left hover:shadow-lg hover:-translate-y-[2px]"
+      : "year-view-day bg-white rounded-md p-1 text-left hover:shadow";
+
+    if(holidayName){
+      btn.classList.add("holiday-red");
+    } else if(rec.type==="annual"){
+      btn.classList.add("annual-purple");
+    } else if(rec.type==="custom-holiday"){
+      btn.classList.add("border-red-custom");
+    } else if(rec.type==="other-leave"){
+      btn.classList.add("border-purple-custom");
+    }
+
+    if(selectedDates.has(dateStr)) btn.classList.add("selected-ring");
+
+    if(isMonthView){
+      const weekday = WEEK_NAMES[new Date(yearNum, monthIndex, d).getDay()];
+      btn.innerHTML = `
+        <div class="flex items-start justify-between gap-2">
+          <div class="text-lg font-black">${d}</div>
+          <div class="text-[10px] font-bold ${holidayName || rec.type==="annual" ? "opacity-90" : "text-slate-500"}">${weekday}</div>
+        </div>
+        <div class="mt-2 space-y-1">
+          ${
+            holidayName
+              ? `<div class="text-xs font-black">${escapeHtml(holidayName)}</div>`
+              : (rec.type!=="none"
+                ? `<div class="text-xs font-black">${typeLabel(rec.type)}</div>`
+                : `<div class="text-[10px] text-slate-300 font-bold">—</div>`
+              )
+          }
+          ${ rec.note ? `<div class="text-[10px] ${holidayName || rec.type==="annual" ? "opacity-90" : "text-slate-600"} line-clamp-2">${escapeHtml(rec.note)}</div>` : "" }
+        </div>
+      `;
+    } else {
+      const mark = holidayName ? "假" : rec.type==="annual" ? "特" : rec.type==="custom-holiday" ? "代" : rec.type==="other-leave" ? "他" : "";
+      btn.innerHTML = `
+        <div class="flex items-center justify-between">
+          <span class="font-black">${d}</span>
+          <span class="text-[10px] font-black opacity-80">${mark}</span>
+        </div>
+      `;
+      const titleBits = [];
+      if(holidayName) titleBits.push(holidayName);
+      if(rec.type!=="none") titleBits.push(typeLabel(rec.type));
+      if(rec.note) titleBits.push(rec.note);
+      if(titleBits.length) btn.title = titleBits.join(" / ");
+    }
+
+    if(selectedDates.has(dateStr)){
+      const badge = document.createElement("div");
+      badge.className = "selected-badge";
+      badge.textContent = "選取";
+      btn.appendChild(badge);
+    }
+
+    btn.addEventListener("mousedown", (e)=> onDayMouseDown(e, dateStr));
+    btn.addEventListener("mouseenter", (e)=> onDayMouseEnter(e, dateStr));
+    btn.addEventListener("click", (e)=> onDayClick(e, dateStr));
+    btn.addEventListener("dblclick", (e)=> onDayDoubleClick(e, dateStr));
+
+    btn.addEventListener("pointerdown", (e)=>{
+      if(e.pointerType !== "touch" && e.pointerType !== "pen") return;
+      longPressFired = false;
+      clearTimeout(touchPressTimer);
+      touchPressTimer = setTimeout(()=>{
+        longPressFired = true;
+        enterMultiSelectMode();
+        if(selectedDates.has(dateStr)) selectedDates.delete(dateStr);
+        else selectedDates.add(dateStr);
+        lastClickedDate = dateStr;
+        renderView();
+        e.preventDefault();
+      }, 450);
+    }, { passive:false });
+
+    btn.addEventListener("pointerup", ()=> clearTimeout(touchPressTimer));
+    btn.addEventListener("pointercancel", ()=> clearTimeout(touchPressTimer));
+    btn.addEventListener("pointermove", ()=> clearTimeout(touchPressTimer));
+
+    btn.addEventListener("click", (e)=>{
+      if(longPressFired){
+        e.preventDefault();
+        e.stopPropagation();
+        longPressFired = false;
+      }
+    }, true);
+
+    mountEl.appendChild(btn);
+  }
+}
+
+function openModal(dateStr){
+  activeDate = dateStr;
+  const rec = getRec(dateStr);
+  activeType = rec.type || "none";
+  document.getElementById("modal-date-title").textContent = dateStr;
+
+  const holidayName = getHolidayName(dateStr);
+  document.getElementById("modal-holiday-hint").textContent =
+    holidayName ? `國定假日：${holidayName}（本日，不含補假；可加備註，不扣特休/代休）` : "";
+
+  document.getElementById("modal-note").value = rec.note || "";
+  document.getElementById("modal-overlay").style.display = "flex";
+}
+function closeModal(){
+  document.getElementById("modal-overlay").style.display = "none";
+  activeDate = null;
+  activeType = "none";
+}
+function setLeaveType(type){ activeType = type; }
+function saveModalData(){
+  if(!activeDate) return;
+
+  const note = document.getElementById("modal-note").value || "";
+  const prev = getRec(activeDate);
+
+  const becomingAnnual = (activeType === "annual" && prev.type !== "annual");
+  if(becomingAnnual && remainAnnual() <= 0){
+    alert(`特休已達上限（${annualMax} 天）。`);
+    return;
+  }
+  const becomingComp = (activeType === "custom-holiday" && prev.type !== "custom-holiday");
+  if(becomingComp && remainComp() <= 0){
+    alert(`代休已達上限（${compMax} 天）。`);
+    return;
+  }
+
+  setRec(activeDate, { type: activeType, note });
+  saveDb();
+  closeModal();
+  renderView();
+}
+
+function updateAnnualMax(val){
+  const n = parseInt(val,10);
+  annualMax = (Number.isFinite(n) && n>=0) ? n : 0;
+  document.getElementById("input-annual-max").value = annualMax;
+  saveSettings();
+  calcStats();
+}
+function updateCompMax(val){
+  const n = parseInt(val,10);
+  compMax = (Number.isFinite(n) && n>=0) ? n : 0;
+  document.getElementById("input-comp-max").value = compMax;
+  saveSettings();
+  calcStats();
+}
+function calcStats(){
+  const aUsed = Object.values(db).filter(x => x && x.type === "annual").length;
+  const cUsed = Object.values(db).filter(x => x && x.type === "custom-holiday").length;
+  document.getElementById("stat-annual-used").textContent = String(aUsed);
+  document.getElementById("stat-annual-remain").textContent = String(Math.max(0, annualMax - aUsed));
+  document.getElementById("stat-comp-used").textContent = String(cUsed);
+  document.getElementById("stat-comp-remain").textContent = String(Math.max(0, compMax - cUsed));
+}
+
+function resetAll(){
+  if(!confirm("確定要重置本年度所有紀錄與額度設定嗎？")) return;
+  db = {};
+  annualMax = 7;
+  compMax = 0;
+  selectedDates = new Set();
+
+  localStorage.removeItem(`leave_v9_${currentYear}`);
+  localStorage.setItem(`annual_max_v10_${currentYear}`, String(annualMax));
+  localStorage.setItem(`comp_max_v10_${currentYear}`, String(compMax));
+
+  document.getElementById("input-annual-max").value = annualMax;
+  document.getElementById("input-comp-max").value = compMax;
+
+  renderView();
+}
+
+function onDayMouseDown(e, dateStr){
+  if(e.button !== 0) return;
+  if(multiSelectMode) return;
+  isDragging = true;
+  dragMode = selectedDates.has(dateStr) ? "remove" : "add";
+  toggleSelect(dateStr, dragMode === "add");
+  e.preventDefault();
+}
+function onDayMouseEnter(e, dateStr){
+  if(!isDragging) return;
+  toggleSelect(dateStr, dragMode === "add");
+}
+function getDateRange(a, b){
+  const da = new Date(a + "T00:00:00");
+  const dbb = new Date(b + "T00:00:00");
+  const start = da < dbb ? da : dbb;
+  const end = da < dbb ? dbb : da;
+  const out = [];
+  const cur = new Date(start);
+  while(cur <= end){
+    out.push(`${cur.getFullYear()}-${pad2(cur.getMonth()+1)}-${pad2(cur.getDate())}`);
+    cur.setDate(cur.getDate()+1);
+  }
+  return out;
+}
+function onDayClick(e, dateStr){
+  if(isDragging) return;
+
+  if(multiSelectMode){
+    if(selectedDates.has(dateStr)) selectedDates.delete(dateStr);
+    else selectedDates.add(dateStr);
+    lastClickedDate = dateStr;
+    renderView();
+    return;
+  }
+
+  const isCtrl = e.ctrlKey || e.metaKey;
+  const isShift = e.shiftKey;
+
+  if(isShift && lastClickedDate){
+    const range = getDateRange(lastClickedDate, dateStr);
+    range.forEach(d => selectedDates.add(d));
+    lastClickedDate = dateStr;
+    renderView();
+    return;
+  }
+
+  if(isCtrl){
+    if(selectedDates.has(dateStr)) selectedDates.delete(dateStr);
+    else selectedDates.add(dateStr);
+    lastClickedDate = dateStr;
+    renderView();
+    return;
+  }
+
+  selectedDates = new Set([dateStr]);
+  lastClickedDate = dateStr;
+
+  const rec = getRec(dateStr);
+  const noteEl = document.getElementById("bulk-note");
+  if(noteEl && (noteEl.value || "").trim() === ""){
+    noteEl.value = rec.note || "";
+  }
+  renderView();
+}
+function onDayDoubleClick(e, dateStr){
+  e.preventDefault();
+  selectedDates = new Set([dateStr]);
+  lastClickedDate = dateStr;
+
+  const rec = getRec(dateStr);
+  const noteEl = document.getElementById("bulk-note");
+  if(noteEl && (noteEl.value || "").trim() === ""){
+    noteEl.value = rec.note || "";
+  }
+
+  openModal(dateStr);
+  renderView();
+}
+
+function toggleSelect(dateStr, shouldSelect){
+  if(shouldSelect) selectedDates.add(dateStr);
+  else selectedDates.delete(dateStr);
+  updateSelectionBarFast();
+}
+function clearSelection(silent=false){
+  selectedDates = new Set();
+  lastClickedDate = null;
+  exitMultiSelectMode();
+  if(!silent) renderView();
+  updateSelectionBar();
+}
+function syncMultiBadge(){
+  const badge = document.getElementById("multi-mode-badge");
+  badge.className = multiSelectMode
+    ? "ml-2 text-[10px] font-black px-2 py-1 rounded-full bg-blue-600 text-white align-middle"
+    : "hidden ml-2 text-[10px] font-black px-2 py-1 rounded-full bg-blue-600 text-white align-middle";
+}
+function syncSingleEditButton(){
+  const btn = document.getElementById("btn-single-edit");
+  btn.className = (selectedDates.size === 1)
+    ? "flex-1 md:flex-none px-4 py-2 rounded-2xl border-2 border-slate-900 text-slate-900 text-xs font-black"
+    : "hidden flex-1 md:flex-none px-4 py-2 rounded-2xl border-2 border-slate-900 text-slate-900 text-xs font-black";
+}
+function updateSelectionBarFast(){
+  const cnt = selectedDates.size;
+  const bar = document.getElementById("selection-bar");
+  document.getElementById("selected-count").textContent = String(cnt);
+  bar.style.display = cnt > 0 ? "block" : "none";
+  syncSingleEditButton();
+  updateSelectedDateDisplay();
+  syncRangeInputsIfSingle();
+  syncMultiBadge();
+}
+function updateSelectionBar(){
+  const cnt = selectedDates.size;
+  const bar = document.getElementById("selection-bar");
+  document.getElementById("selected-count").textContent = String(cnt);
+  bar.style.display = cnt > 0 ? "block" : "none";
+  syncSingleEditButton();
+  updateSelectedDateDisplay();
+  syncRangeInputsIfSingle();
+  syncMultiBadge();
+}
+function openSingleSelectedModal(){
+  if(selectedDates.size !== 1) return;
+  openModal(Array.from(selectedDates)[0]);
+}
+
+function applyToSelection(type){
+  if(selectedDates.size === 0) return;
+  const dates = Array.from(selectedDates).sort();
+
+  if(type === "annual"){
+    let remaining = remainAnnual();
+    let skipped = 0;
+    dates.forEach(dateStr=>{
+      const rec = getRec(dateStr);
+      const willConsume = (rec.type !== "annual");
+      if(willConsume && remaining <= 0){ skipped++; return; }
+      if(willConsume) remaining--;
+      rec.type = "annual";
+      setRec(dateStr, rec);
+    });
+    saveDb(); renderView();
+    if(skipped>0) alert(`特休上限為 ${annualMax} 天，已有 ${skipped} 天因額度不足未套用。`);
+    return;
+  }
+
+  if(type === "custom-holiday"){
+    let remaining = remainComp();
+    let skipped = 0;
+    dates.forEach(dateStr=>{
+      const rec = getRec(dateStr);
+      const willConsume = (rec.type !== "custom-holiday");
+      if(willConsume && remaining <= 0){ skipped++; return; }
+      if(willConsume) remaining--;
+      rec.type = "custom-holiday";
+      setRec(dateStr, rec);
+    });
+    saveDb(); renderView();
+    if(skipped>0) alert(`代休上限為 ${compMax} 天，已有 ${skipped} 天因額度不足未套用。`);
+    return;
+  }
+
+  dates.forEach(dateStr=>{
+    const rec = getRec(dateStr);
+    rec.type = type;
+    setRec(dateStr, rec);
+  });
+  saveDb(); renderView();
+}
+
+function applyBulkNote(){
+  const inputEl = document.getElementById("bulk-note");
+  const parsed = parseRangeFromNote(inputEl.value);
+
+  if(parsed.dates && parsed.dates.length > 0){
+    selectedDates = new Set(parsed.dates);
+    lastClickedDate = parsed.dates[parsed.dates.length - 1];
+    inputEl.value = parsed.note;
+    updateSelectionBarFast();
+    renderView();
+  }
+
+  if(selectedDates.size === 0) return;
+
+  const note = (inputEl.value || "").trim();
+  selectedDates.forEach(dateStr=>{
+    const rec = getRec(dateStr);
+    rec.note = note;
+    setRec(dateStr, rec);
+  });
+
+  saveDb(); renderView();
+}
+function finishNote(){
+  applyBulkNote();
+  document.getElementById("bulk-note").value = "";
+  clearSelection(true);
+  renderView();
+}
+function deleteSelectionRecords(){
+  if(selectedDates.size === 0) return;
+  if(!confirm(`確定刪除已選 ${selectedDates.size} 天的紀錄（包含備註/類型）？`)) return;
+  selectedDates.forEach(dateStr=>{ delete db[dateStr]; });
+  saveDb();
+  clearSelection(true);
+  renderView();
+}
+
+function changeYear(year){ loadYearData(String(year)); }
+
+function syncViewButtons(){
+  document.getElementById("btn-month").className =
+    currentView==="month"
+      ? "px-6 py-2 rounded-lg font-bold text-sm transition-all bg-purple-600 text-white shadow-lg"
+      : "px-6 py-2 rounded-lg font-bold text-sm transition-all text-slate-400 hover:text-white";
+
+  document.getElementById("btn-year").className =
+    currentView==="year"
+      ? "px-6 py-2 rounded-lg font-bold text-sm transition-all bg-purple-600 text-white shadow-lg"
+      : "px-6 py-2 rounded-lg font-bold text-sm transition-all text-slate-400 hover:text-white";
+
+  document.getElementById("month-controls").style.display = currentView==="month" ? "flex" : "none";
+}
+function switchView(view){
+  currentView = view;
+  syncViewButtons();
+  saveSettings();
+  clearSelection(true);
+  renderView();
+}
+function loadYearData(year){
+  currentYear = String(year);
+  document.getElementById("year-select").value = currentYear;
+
+  loadDb();
+  loadSettings();
+
+  document.getElementById("input-annual-max").value = annualMax;
+  document.getElementById("input-comp-max").value = compMax;
+
+  syncViewButtons();
+  clearSelection(true);
+  renderView();
+  calcStats();
+}
+
+function init(){
+  const mSelect = document.getElementById("month-select");
+  ["JAN 一月","FEB 二月","MAR 三月","APR 四月","MAY 五月","JUN 六月","JUL 七月","AUG 八月","SEP 九月","OCT 十月","NOV 十一月","DEC 十二月"]
+    .forEach((m,i)=> mSelect.options[i] = new Option(m,i));
+  mSelect.value = new Date().getMonth();
+
+  currentYear = document.getElementById("year-select").value || "2025";
+  loadYearData(currentYear);
+
+  document.addEventListener("mouseup", ()=>{
+    if(isDragging){
+      isDragging = false;
+      dragMode = "add";
+      updateSelectionBar();
+    }
+  });
+
+  document.addEventListener("click",(e)=>{
+    const overlay = document.getElementById("modal-overlay");
+    if(e.target === overlay) closeModal();
+    const listOverlay = document.getElementById("list-overlay");
+    if(e.target === listOverlay) closeListPanel();
+  });
+
+  document.addEventListener("keydown",(e)=>{
+    if(e.key === "Escape"){
+      if(document.getElementById("modal-overlay").style.display === "flex") closeModal();
+      else if(document.getElementById("list-overlay").style.display === "flex") closeListPanel();
+      else clearSelection();
+    }
+  });
+
+  const noteEl = document.getElementById("bulk-note");
+  noteEl.addEventListener("keydown",(e)=>{
+    if(e.key === "Enter"){ e.preventDefault(); finishNote(); }
+  });
+
+  ["list-q","list-year","list-type","list-start","list-end","list-include-holidays"].forEach(id=>{
+    const el = document.getElementById(id);
+    el.addEventListener("input", ()=> runListSearch());
+    el.addEventListener("change", ()=> runListSearch());
+  });
+}
+init();
+</script>
+</body>
+</html>
